@@ -1,5 +1,6 @@
 const { scanFiles } = require('./scannerAgent');
 const { fixBranch } = require('./secretResponder');
+const { listKeys } = require('./keyResponder');
 const { wholeFilePatch } = require('../core/diff');
 
 const MAX_DEPTH = 2;       // re-plan paling banyak dua kali berturut-turut
@@ -119,6 +120,18 @@ class EvaluatorAgent {
 
   async checkManualFix(incident) {
     if (!await this.stillExposed(incident)) this.coordinator.cleaned(incident.id, { merged: false });
+  }
+
+  // Terpisah dari loop GitHub: dipanggil CloudMonitor, dan berlaku untuk semua proyek.
+  // Key yang tidak ada di emulator dilewati, karena statusnya tidak bisa dipastikan.
+  async checkCloudKeys(cloud) {
+    const leaks = this.repo.handledAwsLeaks();
+    if (!leaks.length) return;
+    const keys = await listKeys(cloud, this.key);
+    for (const leak of leaks) {
+      const found = keys.get(leak.fingerprint);
+      if (found && found.status !== 'Inactive') this.coordinator.keyStillActive(leak, found.userName);
+    }
   }
 
   async stop() {

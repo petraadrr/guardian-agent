@@ -2,6 +2,7 @@
 
 const {
   IAMClient,
+  paginateListUsers,
   ListAccessKeysCommand,
   UpdateAccessKeyCommand,
 } = require('@aws-sdk/client-iam');
@@ -45,6 +46,12 @@ function createCloudApi({ endpoint = process.env.CLOUD_ENDPOINT || DEFAULT_ENDPO
 
   return {
     endpoint: base,
+
+    async listUsers() {
+      const names = [];
+      for await (const page of paginateListUsers({ client: iam }, {})) names.push(...(page.Users || []).map((u) => u.UserName));
+      return names;
+    },
 
     async listAccessKeys(userName) {
       const res = await iam.send(new ListAccessKeysCommand({ UserName: userName }));

@@ -1,6 +1,6 @@
 # Progres dan serah terima
 
-Terakhir diperbarui: 25 Desember 2026. Cara menjalankan ada di `README.md`; rancangan lengkap ada di `ROADMAP_PEMBANGUNAN.md`.
+Terakhir diperbarui: 30 Desember 2026. Cara menjalankan ada di `README.md`; rancangan lengkap ada di `ROADMAP_PEMBANGUNAN.md`.
 
 ## Ringkasan
 
@@ -8,7 +8,8 @@ Terakhir diperbarui: 25 Desember 2026. Cara menjalankan ada di `README.md`; ranc
 - [x] Langkah 2: webhook GitHub dan izin lewat Telegram, sudah diuji dengan push nyata
 - [x] Langkah 3: PR dan Issue otomatis, sudah diuji di repo sandbox nyata
 - [x] Langkah 4: evaluasi dan re-plan, sudah diuji di repo nyata (3 PR di-merge, 2 di antaranya hasil re-plan)
-- [ ] Tahap 3 dan 4 di roadmap (cloud, multi-worker)
+- [x] Tahap 3: cloud di emulator Moto, diuji otomatis dari alarm biaya sampai access key `Inactive`
+- [ ] Tahap 4 di roadmap (multi-worker)
 
 Alur yang sudah berjalan dengan push GitHub nyata: push → webhook → scanner → insiden → izin di Telegram → lelang CNP → responder. Aksi responder masih dry-run kecuali `DRY_RUN=false`. Untuk PR nyata, alurnya berlanjut: verifikasi branch PR → re-plan bila perlu → merge → konfirmasi rotasi → selesai.
 
@@ -24,7 +25,9 @@ Alur yang sudah berjalan dengan push GitHub nyata: push → webhook → scanner 
   - JS/TS dan Python: nilai diganti variabel lingkungan. `.env`: dihapus dari Git dan masuk `.gitignore`. Format lain atau baris yang rumit: hanya Issue.
 - **Evaluator** (`src/agents/evaluatorAgent.js`): memindai seluruh branch PR, membuat insiden lanjutan prioritas 4 (maksimal 5 per verifikasi dan 2 tingkat), mendeteksi merge atau perbaikan manual, lalu meminta konfirmasi rotasi di Telegram. Diperiksa setiap 60 detik dan setelah setiap push.
 - **Dashboard** (`public/`): insiden, antrean responder, dan pesan FIPA-ACL secara live.
-- **Uji otomatis** (`test/`): 65 uji, dijalankan dengan `npm test`.
+- **Cloud** (`src/core/cloudMonitor.js`, `src/agents/billingAgent.js`, `src/agents/cloudResponder.js`): biaya diperiksa berkala, `ALERT` setelah dua kali berturut-turut di atas ambang, lalu instance idle di-snapshot dan dihentikan. Hanya berjalan jika `CLOUD_ENDPOINT` diisi.
+- **Access key bocor** (`EvaluatorAgent.checkCloudKeys()`, `src/agents/keyResponder.js`): key AWS yang insidennya sudah ditangani tetapi masih aktif di emulator menjadi insiden prioritas 4, lalu dinonaktifkan dan statusnya dibaca ulang.
+- **Uji otomatis** (`test/`): 115 uji, dijalankan dengan `npm test`. Tanpa Moto sebagian uji dilewati, jadi jalankan `moto_server -p 5000` dulu.
 
 ## Hasil uji nyata
 
@@ -34,8 +37,8 @@ Insiden pertama yang tuntas (25 Desember 2026): push sampai PR 35,6 detik, terdi
 
 - Selama `DRY_RUN=true` (nilai bawaan), dan selalu untuk proyek demo, responder hanya menunggu sesuai lama kerja. Tidak ada yang diubah di GitHub.
 - Kolom waktu eksekusi dan push sampai PR di dashboard hanya menghitung insiden yang benar-benar menghasilkan PR.
-- Billing Monitor dan Cloud Responder belum ada.
-- Rotasi key dikonfirmasi oleh manusia. Sistem tidak memeriksa ke AWS atau layanan lain apakah key benar-benar sudah dicabut.
+- Cloud hanya emulator lokal. Biaya adalah perkiraan: jumlah instance berjalan dikali `BILLING_HOURLY_RATE`, bukan tagihan.
+- Rotasi key dikonfirmasi oleh manusia. Sistem hanya memeriksa access key AWS di emulator, bukan di AWS atau layanan lain.
 
 ## Keterbatasan yang diketahui
 
@@ -46,22 +49,42 @@ Insiden pertama yang tuntas (25 Desember 2026): push sampai PR 35,6 detik, terdi
 - **Nama variabel lingkungan hanya dicek per file.** Dua file dengan key berbeda bisa diusulkan memakai nama yang sama.
 - **Issue rotasi tidak ditutup otomatis** setelah insiden selesai.
 - **Lama kerja dalam tawaran lelang masih perkiraan** (`work` per jenis secret), bukan dari riwayat eksekusi nyata.
+- **Baseline biaya tidak bergeser.** Nilainya rata-rata tiga snapshot pertama yang pernah disimpan per proyek; roadmap merencanakan rolling baseline.
+- **Access key yang tidak ada di emulator dilewati**, karena statusnya tidak bisa dipastikan.
 - **Q-Learning/SARSA hanya ada di `simulasi/`.** Sistem nyata memakai Vickrey dengan tawaran jujur.
 
 ## Pekerjaan berikutnya
 
 ### Tahap 3 (cloud)
 
-Bagian ini mandiri dari Langkah 1–4, jadi bisa dikerjakan terpisah. Yang sudah tersedia: prioritas `idle` di `src/core/priority.js`, keahlian `cloud` tiap responder di `src/config.js`, dan aturan simulasinya di `billing()` pada `simulasi/sim.js`.
+- [x] Emulator: Moto server, tanpa Docker.
+- [x] `src/adapters/cloudApi.js`, hanya boleh menuju localhost.
+- [x] Tabel `billing_snapshots` dan `src/agents/billingAgent.js`.
+- [x] Migrasi tabel `incidents` agar insiden biaya bisa disimpan.
+- [x] `src/agents/cloudResponder.js`: snapshot lalu stop instance idle, dengan izin per instance prod.
+- [x] Penjadwal billing di server.
+- [x] Pemeriksaan dan penonaktifan access key yang bocor.
+- [ ] Uji manual dengan izin lewat Telegram dan `DRY_RUN=false`. Butuh keputusan tertulis dari pemilik.
 
-- [ ] Pilih emulator AWS: Moto server (Python, tanpa Docker) atau LocalStack (Docker). Jangan memakai akun AWS sungguhan.
-- [ ] Buat `src/adapters/cloudApi.js` dengan `@aws-sdk/client-iam` dan `@aws-sdk/client-ec2` yang hanya boleh menuju alamat emulator.
-- [ ] Buat tabel `billing_snapshots` dan `src/agents/billingAgent.js`: baseline biaya per proyek, dan `ALERT` setelah dua interval berturut-turut di atas ambang.
-- [ ] Tabel `incidents` saat ini mewajibkan kolom khusus secret (`file_path`, `fingerprint`, dan lainnya). Sesuaikan dulu agar insiden biaya bisa disimpan.
-- [ ] Buat `src/agents/cloudResponder.js`: snapshot lalu stop instance idle. `CoordinatorAgent.execute()` saat ini mengirim semua aksi nyata ke `SecretResponder`, jadi perlu dipilih menurut jenis insiden.
-- [ ] Nonaktifkan access key yang bocor di emulator, lalu periksa statusnya di Evaluator.
+Keputusan Tahap 3:
 
-Selesai jika: instance idle memicu alarm, disetujui, berhenti, dan biayanya terverifikasi turun; access key yang bocor berstatus `Inactive`.
+- Instance idle bertag `idle=true`; milik proyek bertag `project=<repo_full_name>`; prod bertag `env=prod`.
+- Instance prod selalu butuh izin manusia, dan masing-masing menjadi insiden anak sendiri.
+- Insiden biaya tidak memakai status `perlu_manual`, karena tidak bisa ditutup. Status `gagal` dianggap tertutup agar `ALERT` berikutnya bisa membuat insiden baru.
+- `DRY_RUN` tetap `true` secara bawaan. Aksi cloud nyata hanya jika `dryRun === false`.
+- `ALERT` billing dicatat sekali, oleh `billingSender`.
+- Cloud mati secara bawaan. Penjadwal menunggu siklus selesai sebelum menjadwalkan yang berikutnya (`BILLING_INTERVAL_MS`, bawaan 60000).
+- Access key bocor dikenali lewat fingerprint, jadi nilai aslinya tetap tidak disimpan. Insiden lanjutannya memakai gerbang izin yang sama dengan insiden lain.
+
+Hasil verifikasi akhir (30 Desember 2026, `test/tahap3.test.js` dengan Moto; `dryRun: false` hanya di konfigurasi uji, izin diberikan oleh kode uji):
+
+| Kriteria | Hasil |
+|---|---|
+| Instance idle memicu `ALERT` billing | Ya, tepat satu `ALERT` untuk 3 instance |
+| `ALERT` membuat insiden `cloud_cost` | Ya, menunggu izin karena proyek prod |
+| Setelah disetujui, instance berhenti | Ya, 3 instance `stopped`, volume di-snapshot dulu |
+| Biaya berikutnya turun | Ya, dari 1,5 menjadi 0 per jam |
+| Access key bocor `Inactive` | Ya, setelah insiden lanjutannya disetujui |
 
 ### Tahap 4 (opsional)
 

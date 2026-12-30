@@ -7,6 +7,8 @@ const { CoordinatorAgent } = require('./agents/coordinatorAgent');
 const { SCENARIOS } = require('./demo/generator');
 const { EvaluatorAgent } = require('./agents/evaluatorAgent');
 const { SecretResponder } = require('./agents/secretResponder');
+const billingAgent = require('./agents/billingAgent');
+const { CloudMonitor } = require('./core/cloudMonitor');
 const { PushQueue } = require('./core/pushQueue');
 const { GitHubApi } = require('./adapters/githubApi');
 const { TelegramBot } = require('./adapters/telegramBot');
@@ -76,10 +78,24 @@ function createApp(config) {
     webhookServer = http.createServer(createWebhookApp({ ...config.github, onPush: (id, job) => queue.add(id, job) }));
   }
 
+  // Tanpa config.cloud tidak ada penjadwal sama sekali.
+  let cloudMonitor = null;
+  if (config.cloud) {
+    const onLog = config.onLog || console.log;
+    const keyChecker = evaluator ?? new EvaluatorAgent({ repo, coordinator, key: config.fingerprintKey });
+    cloudMonitor = new CloudMonitor({ intervalMs: config.billingIntervalMs, onLog, tasks: {
+      billing: () => billingAgent.runOnce({ cloud: config.cloud, repo, sendMessage: coordinator.billingSender(onLog),
+        config: config.billing ?? billingAgent.loadBillingConfig(), now: Date.now(),
+        onLog: r => { if (r.decision === 'alert') onLog(`Cloud, billing: ALERT ${r.project}, ${r.instanceCount} instance, biaya ${r.costValue}/jam`); } }),
+      'access key': () => keyChecker.checkCloudKeys(config.cloud)
+    } });
+  }
+
   const telegram = config.telegram ? new TelegramBot(config.telegram, { repo, coordinator, ...config.telegramOptions }) : null;
 
   async function close() {
     if (webhookServer?.listening) await new Promise(done => { webhookServer.close(done); webhookServer.closeAllConnections(); });
+    await cloudMonitor?.stop();
     await queue?.stop();
     await coordinator.stop();
     await evaluator?.stop();
@@ -90,7 +106,7 @@ function createApp(config) {
     if (server.listening) await new Promise(done => { server.close(done); server.closeAllConnections(); });
     repo.close();
   }
-  return { server, webhookServer, queue, evaluator, telegram, coordinator, repo, close };
+  return { server, webhookServer, queue, evaluator, cloudMonitor, telegram, coordinator, repo, close };
 }
 
 if (require.main === module) {
@@ -106,6 +122,8 @@ if (require.main === module) {
     guardian.coordinator.resume();
     console.log(`Dashboard: http://localhost:${config.port} (${config.demo ? 'mode demo' : 'mode biasa'})`);
     guardian.telegram?.start();
+    guardian.cloudMonitor?.start();
+    console.log(config.cloud ? `Cloud: memantau emulator ${config.cloud.endpoint} tiap ${config.billingIntervalMs} ms` : 'Cloud mati: CLOUD_ENDPOINT belum diisi di .env');
     console.log(config.dryRun ? 'Aksi: dry-run, tidak ada yang diubah di GitHub' : `Aksi: NYATA, PR dan Issue dibuat di ${config.github.repo}`);
     if (!config.telegram) console.log('Telegram mati: TELEGRAM_BOT_TOKEN belum diisi di .env');
     else if (!config.telegram.adminIds.length) console.log('Telegram: belum ada pemberi izin. Kirim /start ke bot, lalu isi ID-nya di TELEGRAM_ADMIN_USER_IDS');

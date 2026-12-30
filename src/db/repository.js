@@ -147,6 +147,19 @@ class Repository {
       AND status NOT IN (${CLOUD_CLOSED_SQL}) LIMIT 1`).get(projectId, prefix.length, prefix);
   }
 
+  // Access key AWS bocor yang penanganannya sudah lewat, satu baris (terbaru) per key.
+  // 'gagal' dan yang masih berjalan belum diperiksa; 'ditolak' berarti manusia memilih menanganinya sendiri.
+  handledAwsLeaks() {
+    return this.db.prepare(`SELECT * FROM incidents WHERE id IN (SELECT MAX(id) FROM incidents
+      WHERE rule = 'aws-access-key' AND kind IN ('leak', 'related')
+      AND status IN ('simulasi_selesai', 'verifikasi', 'menunggu_merge', 'perlu_manual', 'menunggu_rotasi', 'selesai')
+      GROUP BY project_id, fingerprint) ORDER BY id`).all();
+  }
+  latestCloudKeyIncident(projectId, fingerprint) {
+    return this.db.prepare(`SELECT * FROM incidents WHERE project_id = ? AND kind = 'cloud_key' AND fingerprint = ?
+      ORDER BY id DESC LIMIT 1`).get(projectId, fingerprint);
+  }
+
   stats() {
     const row = this.db.prepare(`SELECT COUNT(*) AS total,
       SUM(status NOT IN (${CLOSED_SQL})) AS terbuka,

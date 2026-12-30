@@ -15,20 +15,20 @@ function stateOf(incident, real) {
 function render(incident, project, approval, real) {
   const by = approval?.decided_by ? ` oleh ${approval.decided_by}` : '';
   const approved = approval ? `disetujui${by}` : 'tanpa perlu izin';
-  const isCloud = incident.kind === 'cloud_cost';
+  const isKey = incident.kind === 'cloud_key', isCloud = isKey || incident.kind === 'cloud_cost';
   const title = { menunggu_izin: 'menunggu izin', menunggu_izin_nyata: 'menunggu izin', ditangani: `${approved}, sedang ditangani`,
     simulasi_selesai: `${approved}, dry-run selesai`, ditolak: `ditolak${by}, tangani manual`,
     menunggu_merge: `${approved}, menunggu merge & rotasi`, perlu_manual: `${approved}, perlu diperbaiki manual`,
     gagal: `${approved}, aksi gagal`, menunggu_rotasi: 'kode sudah bersih, menunggu rotasi key',
-    selesai: isCloud ? 'selesai, instance idle sudah ditangani' : 'selesai, key sudah dirotasi' }[stateOf(incident, real)];
+    selesai: isKey ? 'selesai, access key sudah Inactive' : isCloud ? 'selesai, instance idle sudah ditangani' : 'selesai, key sudah dirotasi' }[stateOf(incident, real)];
   if (isCloud) {
     return [
       `Insiden #${incident.id}: ${title}`, '',
       `${incident.label} di ${project.repo_full_name} (${project.env}${project.shared ? ', shared' : ''})`,
       ...(incident.note ? [short(incident.note)] : []),
       ...(incident.status === 'menunggu_izin' ? ['', real
-        ? 'Jika disetujui, responder membuat snapshot volume lalu menghentikan instance idle.'
-        : 'Jika disetujui, insiden dilelang ke cloud responder. Aksi masih dry-run: tidak ada instance yang dihentikan.'] : []),
+        ? isKey ? 'Jika disetujui, responder menonaktifkan access key ini di emulator cloud.' : 'Jika disetujui, responder membuat snapshot volume lalu menghentikan instance idle.'
+        : 'Jika disetujui, insiden dilelang ke cloud responder. Aksi masih dry-run: ' + (isKey ? 'access key tidak diubah.' : 'tidak ada instance yang dihentikan.')] : []),
       ...(RESULTS.includes(incident.status) ? ['', ...resultLines(incident)] : [])
     ].join('\n');
   }
@@ -49,7 +49,7 @@ function render(incident, project, approval, real) {
 const who = ctx => `${ctx.from.first_name} (Telegram ${ctx.from.id})`;
 
 function resultLines(incident) {
-  if (incident.kind === 'cloud_cost') {
+  if (incident.kind === 'cloud_cost' || incident.kind === 'cloud_key') {
     return [
       incident.note,
       incident.status === 'gagal' ? 'Dicoba lagi saat server dijalankan ulang.' : null,

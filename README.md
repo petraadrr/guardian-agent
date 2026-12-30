@@ -73,6 +73,16 @@ Setelah PR dibuat, Evaluator memindai seluruh branch PR. Secret lain yang masih 
 
 Untuk mencoba re-plan, jalankan `npm run push:replan`. Perintah ini membuat commit berisi key palsu yang sama di dua file.
 
+## E. Biaya cloud dan access key (emulator)
+
+Butuh Python. Tidak memakai akun AWS; alamat selain localhost ditolak.
+
+1. `python -m venv .venv`, aktifkan, lalu `pip install "moto[server,ec2,iam]"`.
+2. Terminal 1: `moto_server -p 5000`.
+3. Isi `CLOUD_ENDPOINT=http://127.0.0.1:5000` di `.env`, lalu jalankan `npm run demo`. Server menampilkan `Cloud: memantau emulator`.
+
+Biaya diperiksa tiap `BILLING_INTERVAL_MS`. Tiga pemeriksaan pertama menjadi baseline, jadi nyalakan instance idle setelah itu. Uji seluruh alurnya: `node --test test/tahap3.test.js`.
+
 ## Jika ada masalah
 
 - **Insiden tidak muncul:** buka **Recent Deliveries** di halaman webhook GitHub. `401` berarti secret berbeda; `400` biasanya berarti content type bukan `application/json`; gagal tersambung berarti tunnel mati atau alamatnya sudah berubah.

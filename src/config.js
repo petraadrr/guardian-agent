@@ -1,6 +1,9 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { createCloudApi } = require('./adapters/cloudApi');
+const { DEFAULT_INTERVAL_MS } = require('./core/cloudMonitor');
+const { loadBillingConfig } = require('./agents/billingAgent');
 
 const ROOT = path.join(__dirname, '..');
 require('dotenv').config({ path: path.join(ROOT, '.env'), quiet: true });
@@ -58,6 +61,12 @@ function loadTelegram() {
   return { token, adminIds: ids.map(Number) };
 }
 
+// null jika CLOUD_ENDPOINT kosong. createCloudApi menolak alamat selain localhost, jadi AWS sungguhan tidak bisa dipakai.
+function loadCloud() {
+  const endpoint = (process.env.CLOUD_ENDPOINT || '').trim();
+  return endpoint ? createCloudApi({ endpoint }) : null;
+}
+
 // Aksi nyata butuh repo sandbox dan pemberi izin di Telegram; tanpa keduanya server menolak jalan.
 function loadDryRun(github, telegram) {
   const raw = (process.env.DRY_RUN || 'true').trim().toLowerCase();
@@ -81,10 +90,13 @@ function load() {
     fingerprintKey: loadFingerprintKey(dataDir),
     github,
     telegram,
+    cloud: loadCloud(),
+    billing: loadBillingConfig(),
+    billingIntervalMs: number('BILLING_INTERVAL_MS', DEFAULT_INTERVAL_MS, 1000),
     dryRun: loadDryRun(github, telegram),
     projects: github ? [...PROJECTS, github.project] : PROJECTS,
     responders: RESPONDERS
   };
 }
 
-module.exports = { load, PROJECTS, RESPONDERS };
+module.exports = { load, loadCloud, PROJECTS, RESPONDERS };

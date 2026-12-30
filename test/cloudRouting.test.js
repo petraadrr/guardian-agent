@@ -403,3 +403,29 @@ test('insiden anak env=prod tidak mencatat id dirinya sendiri di prodNotes dan m
   assert.doesNotMatch(done.note, new RegExp(`menunggu izin #${child.id}\\b`));
   assert.equal(cloud.counts.stopCalls, 0);
 });
+
+test('note dry-run insiden anak prod yang disetujui menyebut instanceId, bukan "tidak ada instance idle yang cocok"', async (t) => {
+  const cloud = makeFakeCloud({
+    instances: [
+      { instanceId: 'i-prod-note', state: 'running', tags: { project: DEV_PROJECT.repo, idle: 'true', env: 'prod' } },
+    ],
+  });
+  const { repo, coordinator } = createSetup(t, [DEV_PROJECT], { cloud, dryRun: true });
+
+  // Insiden anak dibuat oleh alur sebenarnya, bukan disisipkan langsung ke database.
+  const r = coordinator.handleBillingAlert({
+    payload: { kind: 'billing', projectId: DEV_PROJECT.id, snapshotId: 1, costValue: 3, baseline: 1, threshold: 1 },
+    at: 1000,
+  });
+  await waitForIncident(repo, coordinator, r.incidentId, (i) => i.status === 'simulasi_selesai');
+  const child = repo.incidents().find((i) => i.parent_id === r.incidentId);
+  assert.equal(child?.status, 'menunggu_izin');
+
+  assert.equal(coordinator.decide(child.id, true, 'tester', { real: false }), true);
+  const done = await waitForIncident(repo, coordinator, child.id, (i) => i.status === 'simulasi_selesai');
+  const result = done.note.replace(/^instance:\S+ \| /, '');
+  assert.match(result, /i-prod-note/);
+  assert.doesNotMatch(done.note, /tidak ada instance idle yang cocok/i);
+  assert.equal(cloud.counts.snapshotCalls, 0);
+  assert.equal(cloud.counts.stopCalls, 0);
+});

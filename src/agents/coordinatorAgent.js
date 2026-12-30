@@ -5,8 +5,10 @@ const { priorityOf, needsApproval } = require('../core/priority');
 const { runAuction } = require('../core/cnp');
 const { runResponse: defaultRunCloudResponse } = require('./cloudResponder');
 
+const { runKeyResponse } = require('./keyResponder');
+
 const round = n => Math.round(n * 10) / 10;
-const isCloudKind = kind => kind === 'idle' || kind === 'cloud_cost';
+const isCloudKind = kind => ['idle', 'cloud_cost', 'cloud_key'].includes(kind);
 const extractInstanceId = note => {
   const m = /^instance:([^\s|]+)\s*\|/.exec(note || '');
   return m ? m[1] : null;
@@ -132,6 +134,32 @@ class CoordinatorAgent extends EventEmitter {
     return true;
   }
 
+  // Insiden lanjutan prioritas 4: access key bocor sudah ditangani di kode, tetapi masih aktif di cloud.
+  keyStillActive(leak, userName) {
+    if (!this.cloudActions) return null;
+    const project = this.repo.project(leak.project_id), now = Date.now();
+    const incident = this.repo.transaction(() => {
+      const last = this.repo.latestCloudKeyIncident(project.id, leak.fingerprint);
+      // Dibuat lagi hanya jika key diaktifkan ulang, atau hasil sebelumnya baru dry-run dan sekarang aksinya nyata.
+      const again = !last || last.status === 'selesai' || (last.status === 'simulasi_selesai' && this.canActForReal(last));
+      if (!again) return null;
+      const approval = needsApproval(project);
+      const created = this.repo.createIncident({ project_id: project.id, kind: 'cloud_key', priority: priorityOf('cloud_key'),
+        status: approval ? 'menunggu_izin' : 'siap', detected_by: 'Evaluator', rule: leak.rule, label: 'Access key bocor masih aktif', work: 1,
+        secret_masked: leak.secret_masked, fingerprint: leak.fingerprint, needs_approval: approval ? 1 : 0,
+        note: `Access key ${leak.secret_masked} milik ${userName} masih aktif setelah insiden #${leak.id} ditangani`,
+        parent_id: leak.id, depth: leak.depth + 1, received_at: now, created_at: now });
+      if (approval) this.repo.requestApproval(created.id, now);
+      return created;
+    });
+    if (!incident) return null;
+    this.emit('incident', incident);
+    this.send(incident.id, 'evaluator', 'coordinator', 'ALERT', { label: incident.label, secret: incident.secret_masked, lanjutan: '#' + leak.id });
+    if (incident.needs_approval) this.send(incident.id, 'coordinator', 'human', 'REQUEST', { env: project.env, shared: project.shared });
+    this.dispatch();
+    return incident;
+  }
+
   // Menghubungkan sendMessage dari billingAgent agar ALERT hanya dicatat sekali di agent_messages.
   billingSender(onLog = this.onLog) {
     return (msg) => {
@@ -255,8 +283,13 @@ class CoordinatorAgent extends EventEmitter {
     if (incident.kind === 'cloud_cost') {
       return await this.executeCloudCost(incident);
     }
+    if (incident.kind === 'cloud_key') return this.executeCloudKey(incident);
     if (this.actsForReal(incident)) return { ...await this.actions.handle(incident.id), dry_run: 0 };
     return await agent.simulate(task) ? { status: 'simulasi_selesai', dry_run: 1 } : null;
+  }
+  async executeCloudKey(incident) {
+    if (!this.cloudActions) return { status: 'gagal', dry_run: 1, note: 'Adapter cloud tidak aktif' };
+    return runKeyResponse({ cloud: this.cloudActions.cloud, incident, key: this.key, dryRun: !this.actsForReal(incident) });
   }
   async executeCloudCost(incident) {
     if (!this.cloudActions) {
@@ -357,7 +390,7 @@ class CoordinatorAgent extends EventEmitter {
   finished(agent, task, result) {
     const verify = result.status === 'menunggu_merge' && this.evaluator;
     const prev = this.repo.incident(task.incidentId);
-    const isCloud = prev.kind === 'cloud_cost';
+    const isCloud = isCloudKind(prev.kind);
     let patch = result;
     if (isCloud && result.note !== undefined) {
       const targetInstanceId = extractInstanceId(prev.note);
@@ -367,7 +400,7 @@ class CoordinatorAgent extends EventEmitter {
     }
     const incident = this.update(task.incidentId, { ...patch, ...(verify && { status: 'verifikasi' }), finished_at: Date.now() });
     this.send(incident.id, agent.id, 'coordinator', incident.status === 'gagal' ? 'FAILURE' : 'INFORM', result.dry_run
-      ? { dryRun: true, action: isCloud ? 'snapshot & stop instance idle (belum dilakukan)' : 'PR rotasi kredensial (belum dibuat)', ...(isCloud && incident.note && { note: incident.note }) }
+      ? { dryRun: true, action: prev.kind === 'cloud_key' ? 'nonaktifkan access key (belum dilakukan)' : isCloud ? 'snapshot & stop instance idle (belum dilakukan)' : 'PR rotasi kredensial (belum dibuat)', ...(isCloud && incident.note && { note: incident.note }) }
       : { ...(incident.pr_url && { pr: incident.pr_url }), ...(incident.issue_url && { issue: incident.issue_url }), ...(incident.note && { note: incident.note }) });
     if (verify) this.send(incident.id, 'coordinator', 'evaluator', 'REQUEST', { periksa: 'branch PR' });
     if (!result.dry_run && !isCloud) this.evaluator?.wake();

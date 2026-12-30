@@ -1,5 +1,5 @@
-// token terkait (4) > key dieksploitasi (3) > key bocor (2) > instance idle / cloud_cost (1)
-const PRIORITY = { related: 4, exploited: 3, leak: 2, idle: 1, cloud_cost: 1 };
+// token terkait / access key bocor yang masih aktif (4) > key dieksploitasi (3) > key bocor (2) > instance idle / cloud_cost (1)
+const PRIORITY = { related: 4, cloud_key: 4, exploited: 3, leak: 2, idle: 1, cloud_cost: 1 };
 
 function priorityOf(kind) {
   if (!(kind in PRIORITY)) throw new Error(`Jenis insiden tidak dikenal: ${kind}`);

@@ -60,6 +60,8 @@ function center(id) {
   return [el.offsetLeft + el.offsetWidth / 2, el.offsetTop + el.offsetHeight / 2];
 }
 function flyDot(m) {
+  // Billing tidak punya kotak di diagram; tanpa pemeriksaan ini animasi berhenti total.
+  if (!$('n-' + m.from) || !$('n-' + m.to)) return;
   if (calm || document.hidden || dots.length > 150) return;
   const el = document.createElementNS(NS, 'circle');
   el.setAttribute('r', 5.5); el.setAttribute('fill', COLORS[m.performative]); el.setAttribute('opacity', 0);
@@ -121,13 +123,13 @@ function render() {
     const buttons = i.status !== 'menunggu_izin' ? '' : i.project_id === state.telegramOnly ? '<div class="meta">Putuskan lewat Telegram</div>' : state.demo
       ? `<div class="act"><button class="pri" data-decide="ya" data-id="${i.id}">Setujui #${i.id}</button><button data-decide="tidak" data-id="${i.id}">Tolak</button></div>` : '';
     return `<div class="inc"><div class="top"><b>#${i.id} ${esc(i.label)}</b><span class="st ${i.status}">${STATUS[i.status]}</span></div>
-      <div class="meta">${esc(i.project_id)} (${p.env}${p.shared ? ', shared' : ''}) · ${esc(i.file_path)}:${i.line} · <code>${esc(i.secret_masked)}</code></div>
-      <div class="meta">prioritas ${i.priority} · ${i.parent_id ? `lanjutan #${i.parent_id}` : `oleh ${esc(i.author)}`}${i.responder_id ? ` · ${i.responder_id}, bayar ${i.payment}` : ''}</div>${links(i)}${buttons}</div>`;
+      <div class="meta">${esc(i.project_id)} (${p.env}${p.shared ? ', shared' : ''})${i.file_path ? ` · ${esc(i.file_path)}:${i.line}` : ''}${i.secret_masked ? ` · <code>${esc(i.secret_masked)}</code>` : ''}</div>
+      <div class="meta">prioritas ${i.priority} · ${i.parent_id ? `lanjutan #${i.parent_id}` : `oleh ${esc(i.author ?? i.detected_by)}`}${i.responder_id ? ` · ${i.responder_id}, bayar ${i.payment}` : ''}</div>${links(i)}${buttons}</div>`;
   }).join('') || '<div class="empty">Belum ada insiden.</div>';
   if (focused) document.querySelector(`[data-decide="${focused[0]}"][data-id="${focused[1]}"]`)?.focus();
 
   $('log').innerHTML = state.messages.slice().reverse().map(m =>
-    `<div>${time(m.at)} #${m.incidentId} ${esc(m.from)} → ${esc(m.to)} <b>${m.performative}</b> ${esc(describe(m.payload))}</div>`).join('') || 'Belum ada pesan.';
+    `<div>${time(m.at)} ${m.incidentId ? '#' + m.incidentId : '–'} ${esc(m.from)} → ${esc(m.to)} <b>${m.performative}</b> ${esc(describe(m.payload))}</div>`).join('') || 'Belum ada pesan.';
 }
 const links = i => (i.pr_url || i.issue_url || i.note ? `<div class="meta">${[['PR', i.pr_url], ['Issue', i.issue_url]].filter(([, u]) => u)
   .map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`).join(' · ')} ${esc(i.note || '')}</div>` : '');
